@@ -54,7 +54,8 @@ jobs:
         run: |
           uv venv --python 3.13 .venv
           uv pip install --python .venv/bin/python -r requirements.txt
-          ./convert.sh lut8 8192
+          MODEL_DIR="$(.venv/bin/python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("LiquidAI/LFM3-1.7B"))')"
+          .venv/bin/lone convert --model "$MODEL_DIR" --out "bundles/lfm3-lut8-8192" --ctx 8192 --prefill 64 --precision lut8
           .venv/bin/python pack.py --bundle bundles/lfm3-lut8-8192 --out bundles/lfm3-lut8-dyn-app
           test -f bundles/lfm3-lut8-dyn-app/manifest.json
 
