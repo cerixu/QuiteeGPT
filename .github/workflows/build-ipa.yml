@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: quietgpt-ipa-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build:
     name: Build original QuietGPT for iPhone
@@ -36,32 +32,30 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
-          p = Path("QuietGPT/DesignSystem/Field/LavaLamp.swift")
-          source = p.read_text()
-          pattern = re.compile(
-              r"(?m)^(?P<indent>[ \t]*)let hit = members\n"
-              r"(?:(?!^\s*guard let entry).)*?"
-              r"^\s*\.min \{ \$0\.gap < \$1\.gap \}",
-              re.DOTALL,
-          )
-          match = pattern.search(source)
-          if not match:
-              raise SystemExit("Could not locate the hit-selection chain in LavaLamp.swift")
-          indent = match.group("indent")
+          path = Path("QuietGPT/DesignSystem/Field/LavaLamp.swift")
+          source = path.read_text()
+          start = source.find("let hit = members")
+          end_marker = ".min { $0.gap < $1.gap }"
+          end = source.find(end_marker, start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not locate LavaLamp hit-selection expression")
+          end += len(end_marker)
+          line_start = source.rfind("\n", 0, start) + 1
+          indent = source[line_start:start]
           replacement = (
-              f"{indent}var hit: (point: SIMD2<Double>, gap: Double)? = nil\n"
-              f"{indent}for index in members {{\n"
-              f"{indent}    let point = closestPoint(to: beads[index].position, from: previous, to: finger)\n"
-              f"{indent}    let gap = simd_length(beads[index].position - point) - beads[index].radius\n"
-              f"{indent}    if gap < 0 && (hit == nil || gap < hit!.gap) {{\n"
-              f"{indent}        hit = (point: point, gap: gap)\n"
-              f"{indent}    }}\n"
-              f"{indent}}}"
+              "var hit: (point: SIMD2<Double>, gap: Double)? = nil\n"
+              "for index in members {\n"
+              "    let point = closestPoint(to: beads[index].position, from: previous, to: finger)\n"
+              "    let gap = simd_length(beads[index].position - point) - beads[index].radius\n"
+              "    if gap < 0 && (hit == nil || gap < hit!.gap) {\n"
+              "        hit = (point: point, gap: gap)\n"
+              "    }\n"
+              "}"
           )
-          p.write_text(source[:match.start()] + replacement + source[match.end():])
-          print("Patched LavaLamp hit-selection chain")
+          replacement = replacement.replace("\n", "\n" + indent)
+          path.write_text(source[:start] + replacement + source[end:])
+          print("Patched LavaLamp hit-selection expression")
           PY
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
