@@ -1,0 +1,96 @@
+name: Build QuietGPT IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-ipa.yml"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quietgpt-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build original QuietGPT for iPhone
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+
+      - name: Checkout original QuietGPT source
+        uses: actions/checkout@v4
+        with:
+          repository: pdsdm/QuietGPT
+          ref: main
+          path: upstream
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.2"
+
+      - name: Install build tools
+        run: |
+          brew install cmake xcodegen uv
+          xcodebuild -version
+          xcodegen --version
+          uv --version
+
+      - name: Build llama.cpp XCFramework
+        working-directory: upstream
+        run: ./scripts/build-llama.sh
+
+      - name: Convert LFM3-1.7B to Core ML
+        working-directory: upstream/Convert
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          uv venv --python 3.13 .venv
+          uv pip install --python .venv/bin/python -r requirements.txt
+          ./convert.sh lut8 8192
+          .venv/bin/python pack.py --bundle bundles/lfm3-lut8-8192 --out bundles/lfm3-lut8-dyn-app
+          test -f bundles/lfm3-lut8-dyn-app/manifest.json
+
+      - name: Generate Xcode project
+        working-directory: upstream
+        run: xcodegen generate
+
+      - name: Build unsigned device archive
+        working-directory: upstream
+        run: |
+          xcodebuild archive \
+            -project QuietGPT.xcodeproj \
+            -scheme QuietGPT \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/QuietGPT.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Package IPA
+        working-directory: upstream
+        run: |
+          APP="$RUNNER_TEMP/QuietGPT.xcarchive/Products/Applications/QuietGPT.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/QuietGPT.app"
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/QuietGPT-unsigned.ipa" Payload
+          test -s "$GITHUB_WORKSPACE/QuietGPT-unsigned.ipa"
+          shasum -a 256 "$GITHUB_WORKSPACE/QuietGPT-unsigned.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuietGPT-unsigned-IPA
+          path: QuietGPT-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
