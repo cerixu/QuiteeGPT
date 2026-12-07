@@ -41,9 +41,9 @@ jobs:
           p = Path("QuietGPT/DesignSystem/Field/LavaLamp.swift")
           source = p.read_text()
           pattern = re.compile(
-              r"(?m)^(?P<indent>[ \\t]*)let hit = members\\n"
-              r"(?:(?!^\\s*guard let entry).)*?"
-              r"^\\s*\\.min \\{ \\$0\\.gap < \\$1\\.gap \\}",
+              r"(?m)^(?P<indent>[ \t]*)let hit = members\n"
+              r"(?:(?!^\s*guard let entry).)*?"
+              r"^\s*\.min \{ \$0\.gap < \$1\.gap \}",
               re.DOTALL,
           )
           match = pattern.search(source)
@@ -51,17 +51,16 @@ jobs:
               raise SystemExit("Could not locate the hit-selection chain in LavaLamp.swift")
           indent = match.group("indent")
           replacement = (
-              f"{indent}var hit: (point: SIMD2<Double>, gap: Double)? = nil\\n"
-              f"{indent}for index in members {{\\n"
-              f"{indent}    let point = closestPoint(to: beads[index].position, from: previous, to: finger)\\n"
-              f"{indent}    let gap = simd_length(beads[index].position - point) - beads[index].radius\\n"
-              f"{indent}    if gap < 0 && (hit == nil || gap < hit!.gap) {{\\n"
-              f"{indent}        hit = (point: point, gap: gap)\\n"
-              f"{indent}    }}\\n"
+              f"{indent}var hit: (point: SIMD2<Double>, gap: Double)? = nil\n"
+              f"{indent}for index in members {{\n"
+              f"{indent}    let point = closestPoint(to: beads[index].position, from: previous, to: finger)\n"
+              f"{indent}    let gap = simd_length(beads[index].position - point) - beads[index].radius\n"
+              f"{indent}    if gap < 0 && (hit == nil || gap < hit!.gap) {{\n"
+              f"{indent}        hit = (point: point, gap: gap)\n"
+              f"{indent}    }}\n"
               f"{indent}}}"
           )
-          patched = source[:match.start()] + replacement + source[match.end():]
-          p.write_text(patched)
+          p.write_text(source[:match.start()] + replacement + source[match.end():])
           print("Patched LavaLamp hit-selection chain")
           PY
       - name: Select Xcode
