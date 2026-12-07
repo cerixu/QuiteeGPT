@@ -31,6 +31,35 @@ jobs:
           ref: main
           path: upstream
 
+      - name: Patch Swift compiler type-check hotspot
+        working-directory: upstream
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("QuietGPT/DesignSystem/Field/LavaLamp.swift")
+          s = p.read_text()
+          old = '''            let hit = members
+                .map { index in
+                    let point = closestPoint(to: beads[index].position, from: previous, to: finger)
+                    return (point: point, gap: simd_length(beads[index].position - point) - beads[index].radius)
+                }
+                .filter { $0.gap < 0 }
+                .min { $0.gap < $1.gap }
+          '''
+          new = '''            var hit: (point: SIMD2<Double>, gap: Double)? = nil
+            for index in members {
+                let point = closestPoint(to: beads[index].position, from: previous, to: finger)
+                let gap = simd_length(beads[index].position - point) - beads[index].radius
+                if gap < 0 && (hit == nil || gap < hit!.gap) {
+                    hit = (point: point, gap: gap)
+                }
+            }
+          '''
+          if old not in s:
+              raise SystemExit("Expected LavaLamp.swift expression not found; upstream source changed")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
